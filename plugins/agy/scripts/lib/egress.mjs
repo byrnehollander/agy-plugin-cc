@@ -17,12 +17,25 @@ import net from "node:net";
 // Deliberately NOT all of *.googleapis.com (e.g. storage.googleapis.com could
 // carry data to a public bucket). www.googleapis.com is required for sign-in;
 // play.googleapis.com (telemetry) is not.
+// businessaicode.<region>.rep.googleapis.com serves the admin controls of
+// Gemini Enterprise (Google Cloud) sign-ins, and agy won't start without them;
+// agy builds it from the sign-in's region (seen on 1.5.21 as
+// businessaicode.us.rep.googleapis.com).
 export const DEFAULT_ALLOWED_HOSTS = [
   /^([a-z0-9-]+-)?cloudcode-pa\.googleapis\.com$/i,
   /^aicode\.googleapis\.com$/i,
+  /^businessaicode\.[a-z0-9-]+\.rep\.googleapis\.com$/i,
   /^(www|oauth2)\.googleapis\.com$/i,
   /^accounts\.google\.com$/i
 ];
+
+/**
+ * Google API hosts. When one of these is refused and the run fails, the
+ * likely cause is a sign-in route the allowlist doesn't cover yet, as
+ * opposed to agy's own MCP servers or other third-party hosts, which are
+ * blocked by design.
+ */
+export const GOOGLE_API_HOST_RE = /(^|\.)(googleapis|google)\.com(:\d+)?$/i;
 
 /**
  * Denials agy itself causes on every run (telemetry, avatar images, a

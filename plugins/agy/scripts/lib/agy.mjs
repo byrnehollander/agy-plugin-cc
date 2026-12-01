@@ -10,7 +10,7 @@ import { UsageError } from "./args.mjs";
 
 export const DEFAULT_MODEL = "gemini-4-neon-high";
 export const MIN_TESTED_VERSION = "1.5.0";
-export const LAST_VERIFIED_VERSION = "1.5.20";
+export const LAST_VERIFIED_VERSION = "1.5.21";
 export const ARGV_PROMPT_LIMIT = 60 * 1024; // above this, send the prompt on stdin
 const EFFORTS = ["low", "medium", "high", "xhigh"];
 

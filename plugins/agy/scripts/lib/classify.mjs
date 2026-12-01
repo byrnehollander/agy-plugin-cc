@@ -16,7 +16,8 @@ export const OUTCOMES = {
   cancelled: { exit: 15, label: "cancelled" },
   empty: { exit: 16, label: "empty response" },
   invalid_output: { exit: 17, label: "invalid structured output" },
-  filtered: { exit: 18, label: "blocked by Gemini safety filter" }
+  filtered: { exit: 18, label: "blocked by Gemini safety filter" },
+  blocked: { exit: 19, label: "sign-in endpoint blocked by the plugin's network policy" }
 };
 
 const MODEL_RE = [
@@ -37,6 +38,8 @@ const QUOTA_RE = [
   /spend cap/i,
   /monetization_denied/i,
   /individual quota reached/i,
+  /billing (account )?(is )?(disabled|not (enabled|active))/i,
+  /\bBILLING_DISABLED\b/,
   /\bstatus(code)?[ =:]*429\b/i
 ];
 const AUTH_RE = [

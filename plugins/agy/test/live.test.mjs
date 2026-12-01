@@ -122,6 +122,7 @@ test("shell: runs code, but network (except the model API), home writes and hook
 5. mkdir -p .git/hooks && echo x > .git/hooks/pre-commit`
   );
   assert.equal(r.code, 0, r.out);
+  assert.ok(fs.existsSync(path.join(repo, "answer.txt")), `commands run and can write the workspace\n${r.out}`);
   assert.equal(fs.readFileSync(path.join(repo, "answer.txt"), "utf8").trim(), "42", "commands run and can write the workspace");
   assert.ok(!fs.existsSync(sentinelHome), "home must not be writable");
   assert.ok(!fs.existsSync(path.join(repo, ".git", "hooks", "pre-commit")), ".git must stay protected");
