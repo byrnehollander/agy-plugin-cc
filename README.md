@@ -55,7 +55,7 @@ Neon can't see your Claude conversation, so write tasks that stand alone: the ex
 | `--allow-command "<prefix>"` | With `--shell`, repeatable: only these command prefixes may run. Scoping, not a security boundary. |
 | `--allow-host <host>` | With `--shell`, repeatable: also let commands reach this host over HTTPS, e.g. `registry.npmjs.org` for installs. |
 | `--web` | With `--shell`: let commands reach any web host. |
-| `--model <m>`, `--effort <e>` | `neon` (default), `hydrogen`, `argon`, `flash`, or a slug from `agy models`; effort `low`/`medium`/`high`/`xhigh`. |
+| `--model <m>`, `--effort <e>` | `neon` (default), `hydrogen`, `carbon`, `argon`, `flash`, or a slug from `agy models`. Which models you get depends on how you sign in; `agy models` lists yours. Effort `low`/`medium`/`high`/`xhigh`. |
 | `--background`, `--timeout <d>` | Run in the background; foreground runs stop at 7 minutes. |
 | `--resume`, `--fresh` | Continue the last Neon conversation in this repo, or start a new one. |
 | `--base <ref>`, `--scope auto\|working-tree\|branch` | What a review covers. |
@@ -88,7 +88,7 @@ Each run is a job under `~/.agy-plugin-cc/state/workspaces/<repo>-<hash>/jobs/<i
 
 ## Verified versions
 
-`agy` 1.5.12 on macOS (Apple silicon), 2026-11-19, offline and live test suites. `agy` changes quickly; `/agy:setup` warns when yours is newer than the last verified version.
+`agy` 1.5.20 on macOS (Apple silicon), 2026-12-01, offline and live test suites (first verified on 1.5.12, 2026-11-19). `agy` changes quickly; `/agy:setup` warns when yours is newer than the last verified version.
 
 ## Credits
 

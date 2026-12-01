@@ -40,10 +40,11 @@ Default: omit `--model` and `--effort`. The user's configured default (normally 
 |---|---|---|---|
 | `neon` | `gemini-4-neon-<effort>` | Default. Hard questions, design review, implementation. | `--effort xhigh` for the hardest problems; slowest and most quota. |
 | `hydrogen` | `gemini-4-hydrogen-<effort>` | Fast second opinions: code review, tracing how code works. | In one comparison (2026-11-19, agy 1.5.12) it matched Neon on a seeded-bug review and a code-tracing question in about half the time. One run per task, so treat this as a hint, not a ranking. |
-| `argon` | `gemini-4-argon-<effort>` | An alternative Gemini opinion when Neon and Hydrogen disagree. | Same comparison: equal accuracy, slower than Hydrogen. |
-| `flash` | `gemini-3.8-flash-<effort>` | Cheap, simple lookups. | Same comparison: correct but slowest, and missed a detail the others caught. |
+| `carbon` | `gemini-4-carbon-<effort>` | A third Gemini opinion when Neon and Hydrogen disagree. | Efforts `low`, `medium`, `high` only. Not part of the comparison above. |
+| `argon` | `gemini-4-argon-<effort>` | An alternative Gemini opinion, where offered. | In the same comparison: equal accuracy, slower than Hydrogen. As of agy 1.5.20 it appears with a `GEMINI_API_KEY`, not a consumer Google sign-in. |
+| `flash` | `gemini-3.8-flash-<effort>` | Cheap, simple lookups, where offered. | In the same comparison: correct but slowest, and missed a detail the others caught. Same availability as `argon`. |
 
-Effort applies to every alias above (`low`, `medium`, `high` default, `xhigh`). Pass a full slug from `agy models` to pick anything else.
+Which models exist depends on the user's sign-in. If an alias isn't available, the run fails with exit code 14 and lists the models that are. Effort applies to every alias above (`low`, `medium`, `high` default, `xhigh`). `orchestrator`, `orchestrator-carbon` and `orchestrator-argon` have a fixed thinking level. Pass a full slug from `agy models` to pick anything else.
 
 ## Writing the task text
 

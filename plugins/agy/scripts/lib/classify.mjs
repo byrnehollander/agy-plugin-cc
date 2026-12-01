@@ -53,6 +53,11 @@ const TIMEOUT_RE = [
   /"reason"\s*:\s*"print_timeout"/i,
   /timeout waiting for cascade/i
 ];
+// agy 1.5.20+ exits non-zero for an unknown --conversation ID (earlier versions
+// silently started a new conversation).
+const CONVERSATION_GONE_RE = [/conversation "[^"]*" not found/i];
+const CONVERSATION_GONE_ERROR =
+  "The saved Neon conversation no longer exists (for example after `agy conversations clean`). Run the task again with --fresh.";
 const FILTER_RE = /^\s*This request was blocked by Gemini's filters\b/;
 const FILTER_REASON_RE = /^(finish_reason_)?(safety|prohibited_content|recitation|blocklist|spii)$/i;
 const FILTER_NOTICE_ERROR =
@@ -256,6 +261,7 @@ export function classifyRun(r) {
   if (failed) {
     const matchDetail = (res) => matchingLine(res, envError) || matchingLine(res, stderr) || firstLine(envError) || firstLine(stderr);
     if (anyMatch(MODEL_RE, diag)) return result("model_unavailable", matchDetail(MODEL_RE));
+    if (anyMatch(CONVERSATION_GONE_RE, diag)) return result("error", CONVERSATION_GONE_ERROR);
     if (timeoutEvidence) return result("timeout", firstLine(envError) || "agy print timeout reached; the response is partial or missing.");
     if (anyMatch(AUTH_RE, diag)) return result("auth", matchDetail(AUTH_RE));
     if (anyMatch(QUOTA_RE, diag)) return result("quota", matchDetail(QUOTA_RE));

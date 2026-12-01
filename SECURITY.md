@@ -49,4 +49,4 @@ The goal is that, whatever the model is talked into, it can only:
 - **Neon can write any code in the repository,** including things that run later outside the sandbox: `package.json` scripts, Makefiles, tests. Review `git diff` before you run anything it wrote.
 - **Not reported:** deleted git-ignored files, changes inside a git-ignored `node_modules`, and edits to a file that a git hook symlinks to.
 - **Two variables weaken the sandbox on purpose.** `AGY_COMPANION_SANDBOX=off` (for debugging) runs read-only jobs without the kernel sandbox and proxy; `--write` and `--shell` refuse to run with it. `AGY_COMPANION_SANDBOX_ALLOW_EXEC` (a test hook) lets extra programs execute in read and write modes. Don't set either in normal use.
-- **Verified only on `agy` 1.5.12, macOS arm64.** A new `agy` release can change behaviour this design relies on, such as honouring the proxy variables. Outside macOS there is no kernel sandbox.
+- **Verified only on `agy` 1.5.12 and 1.5.20, macOS arm64.** A new `agy` release can change behaviour this design relies on, such as honouring the proxy variables. Outside macOS there is no kernel sandbox.

@@ -10,20 +10,25 @@ import { UsageError } from "./args.mjs";
 
 export const DEFAULT_MODEL = "gemini-4-neon-high";
 export const MIN_TESTED_VERSION = "1.5.0";
-export const LAST_VERIFIED_VERSION = "1.5.12";
+export const LAST_VERIFIED_VERSION = "1.5.20";
 export const ARGV_PROMPT_LIMIT = 60 * 1024; // above this, send the prompt on stdin
 const EFFORTS = ["low", "medium", "high", "xhigh"];
 
+// Which of these exist depends on the sign-in: as of agy 1.5.20 a consumer
+// Google sign-in offers Neon, Hydrogen and Carbon, while Argon and Flash appear
+// with a GEMINI_API_KEY. An alias for a missing model fails with agy's model list.
 const FAMILY_ALIASES = new Map([
   ["neon", "gemini-4-neon"],
-  ["argon", "gemini-4-argon"],
   ["hydrogen", "gemini-4-hydrogen"],
+  ["carbon", "gemini-4-carbon"],
+  ["argon", "gemini-4-argon"],
   ["flash", "gemini-3.8-flash"]
 ]);
 const FIXED_ALIASES = new Map([
   ["orchestrator", "gemini-pro-orchestrator-neon"],
   ["orchestrator-neon", "gemini-pro-orchestrator-neon"],
-  ["orchestrator-argon", "gemini-pro-orchestrator-g1-pro"]
+  ["orchestrator-carbon", "gemini-pro-orchestrator"],
+  ["orchestrator-argon", "gemini-pro-orchestrator-argon"]
 ]);
 
 /** Locate an executable `agy` binary via $AGY_BIN, ~/.local/bin/agy, or PATH. */

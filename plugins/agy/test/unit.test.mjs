@@ -45,6 +45,9 @@ test("resolveModel maps aliases and effort", () => {
   assert.equal(resolveModel(undefined, "low").slug, "gemini-4-neon-low");
   assert.equal(resolveModel("gemini-4-neon-low", "medium").slug, "gemini-4-neon-medium");
   assert.equal(resolveModel("orchestrator", "high").effortIgnored, true);
+  assert.equal(resolveModel("carbon", "low").slug, "gemini-4-carbon-low");
+  assert.equal(resolveModel("orchestrator-carbon", undefined).slug, "gemini-pro-orchestrator");
+  assert.equal(resolveModel("orchestrator-argon", undefined).slug, "gemini-pro-orchestrator-argon");
   assert.throws(() => resolveModel("neon", "max"), UsageError);
 });
 
@@ -139,6 +142,9 @@ test("classifyRun outcomes", () => {
   assert.equal(c({ exitCode: null, signal: "SIGKILL", stdout: env({}), guardFired: true }), "success");
   assert.equal(c({ exitCode: null, signal: "SIGKILL", stdout: env({}), stderr: "print timeout after 3s with turn in progress", guardFired: true }), "timeout");
   assert.equal(c({ exitCode: 0, stdout: env({}), cancelled: true }), "cancelled");
+  const gone = classifyRun({ exitCode: 1, stdout: "", stderr: 'Error: conversation "abc-123" not found' });
+  assert.equal(gone.outcome, "error");
+  assert.match(gone.error, /--fresh/);
   // Benign stderr noise on a clean run does not discard the answer.
   assert.equal(c({ exitCode: 0, stdout: env({}), stderr: "warn: token reauth scheduled; unauthorized retry ok" }), "success");
 });

@@ -1039,7 +1039,7 @@ Flags are recognised only before the first free-text word.
 --background  detach a worker that survives the session (poll /agy:status)
 --long        lift the 7-minute foreground cap (use inside Claude's run_in_background Bash)
 
-Models: --model neon|argon|hydrogen|flash|orchestrator|<slug>  --effort low|medium|high|xhigh
+Models: --model neon|hydrogen|carbon|argon|flash|orchestrator|<slug>  --effort low|medium|high|xhigh
 Default model: ${DEFAULT_MODEL} (override: /agy:setup --set-model, or AGY_COMPANION_MODEL)`;
 
 // Commands whose raw arguments are only flags and ids (no free text): split
