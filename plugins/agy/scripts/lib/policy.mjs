@@ -10,9 +10,13 @@
 //   So everything we forbid is expressed as `deny`.
 // * `deny` outranks `allow`, including allow rules in the user's global
 //   ~/.gemini/antigravity-cli/settings.json, so our denies always win.
-// * Shell commands, MCP tool calls and browser navigation are ALWAYS denied.
-//   (`unsandboxed(...)` rules are ignored on consumer accounts, which is why a
-//   model could escape agy's own --sandbox with BypassSandbox=true.)
+// * Shell commands, MCP tool calls and browser navigation are denied outside
+//   --shell. (`unsandboxed(...)` rules are ignored on consumer accounts, which
+//   is why a model could escape agy's own --sandbox with BypassSandbox=true.)
+// * In --shell, `unsandboxed(*)` is NOT denied. agy runs there without its own
+//   --sandbox (the kernel sandbox replaces it), so it treats every command as
+//   unsandboxed, and business sign-ins (Gemini Enterprise) enforce the rule:
+//   denying it refused every command, even `echo` (seen on agy 1.5.21).
 // * In write mode, writes are allowed only under the workspace root, and
 //   sensitive subtrees are denied.
 // * These rules are the SECOND layer. agy matches paths case-sensitively on
@@ -71,9 +75,9 @@ export function buildPolicy({ mode, workspaceRoot, web = false, allowCommands = 
   }
   const root = workspaceRoot.replace(/\/+$/, "");
   const allow = [];
-  // In shell mode commands are allowed (the kernel sandbox contains them);
-  // everything else stays denied.
-  const deny = mode === "shell" ? ALWAYS_DENIED.filter((r) => r !== "command(*)") : [...ALWAYS_DENIED];
+  // In shell mode commands are allowed (the kernel sandbox contains them),
+  // including "unsandboxed" ones (see above); everything else stays denied.
+  const deny = mode === "shell" ? ALWAYS_DENIED.filter((r) => r !== "command(*)" && r !== "unsandboxed(*)") : [...ALWAYS_DENIED];
 
   if (mode === "read") {
     deny.push("write_file(*)");

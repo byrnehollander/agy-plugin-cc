@@ -3,7 +3,7 @@ import http from "node:http";
 import net from "node:net";
 import { test } from "node:test";
 
-import { startEgressProxy } from "../scripts/lib/egress.mjs";
+import { DEFAULT_ALLOWED_HOSTS, GOOGLE_API_HOST_RE, startEgressProxy } from "../scripts/lib/egress.mjs";
 
 function connectVia(port, target) {
   return new Promise((resolve) => {
@@ -118,4 +118,27 @@ test("egress proxy survives clients that reset denied or allowed connections", a
   } finally {
     await p.close();
   }
+});
+
+test("default allowlist covers Gemini Enterprise regional endpoints and nothing around them", () => {
+  const allowed = (h) => DEFAULT_ALLOWED_HOSTS.some((re) => re.test(h));
+  for (const h of ["businessaicode.us.rep.googleapis.com", "businessaicode.eu.rep.googleapis.com", "businessaicode.asia-southeast1.rep.googleapis.com", "cloudcode-pa.googleapis.com", "daily-cloudcode-pa.googleapis.com"]) {
+    assert.ok(allowed(h), h);
+  }
+  for (const h of [
+    "businessaicode.us.rep.googleapis.com.evil.io",
+    "evil.businessaicode.us.rep.googleapis.com",
+    "businessaicode.us.eu.rep.googleapis.com",
+    "businessaicode.rep.googleapis.com",
+    "aiplatform.us.rep.googleapis.com",
+    "storage.googleapis.com",
+    "play.googleapis.com"
+  ]) {
+    assert.ok(!allowed(h), h);
+  }
+});
+
+test("Google API host matcher separates Google endpoints from third-party hosts", () => {
+  for (const h of ["businessaicode.eu.rep.googleapis.com:443", "aiplatform.us.rep.googleapis.com:443", "accounts.google.com:443"]) assert.ok(GOOGLE_API_HOST_RE.test(h), h);
+  for (const h of ["mb.example.io:443", "googleapis.com.evil.io:443", "evilgoogle.com:443", "mcp.notion.com:443"]) assert.ok(!GOOGLE_API_HOST_RE.test(h), h);
 });

@@ -47,7 +47,8 @@ Neon can't see your Claude conversation, so write tasks that stand alone: the ex
 | `/agy:rescue [flags] <task>` | Send a question or task; shows Neon's answer verbatim. |
 | `/agy:review` / `/agy:adversarial-review [focus]` | Review uncommitted changes, or the branch against its base. Returns a verdict and findings. |
 | `/agy:status`, `/agy:result [job]`, `/agy:cancel [job]` | Track, read and stop jobs. |
-| `/agy:setup [--set-model <m>]` | Check the install and set the default model. |
+| `/agy:usage [--days <n>] [--account]` | Tokens used by this plugin's runs on this machine, by model and day. With `--account`: all use on your Google Cloud billing project. |
+| `/agy:setup [--set-model <m>]` | Check the install, your sign-in and its billing route, and set the default model. |
 
 | Flag | Meaning |
 |---|---|
@@ -62,10 +63,21 @@ Neon can't see your Claude conversation, so write tasks that stand alone: the ex
 
 **Choosing a model.** The default is `gemini-4-neon-high`; change it with `/agy:setup --set-model <model>`. In one small comparison, Hydrogen matched Neon on a code review and a code-tracing question in about half the time; see "Choosing a model" in [`plugins/agy/skills/agy-runtime/SKILL.md`](plugins/agy/skills/agy-runtime/SKILL.md).
 
+## Gemini Enterprise and other Google Cloud sign-ins
+
+The plugin works with business sign-ins such as Gemini Enterprise Plus. `agy` handles the sign-in and the billing; the plugin only has to let `agy` reach the endpoints your sign-in uses, and it tells you where runs are billed.
+
+- **Endpoints.** Enterprise sign-ins load their admin controls from `businessaicode.<region>.rep.googleapis.com`, which is allowed by default. `/agy:setup` runs a zero-token `agy` command inside the sandbox, so if your sign-in needs another Google host it fails there and names the host to add to `AGY_COMPANION_MODEL_HOSTS`. Set that variable in the `env` block of `~/.claude/settings.json` so every Claude Code session gets it; a value in `~/.zshrc` only reaches sessions started from a new shell.
+- **Billing.** `/agy:setup` shows the sign-in type and its Google Cloud quota project. Gemini Enterprise uses your plan's included quota first. On plans that allow overage, the rest is billed to that project, and `agy` doesn't warn you when that starts. Every report's footer names the project.
+- **Quota.** On these sign-ins `agy`'s own `/usage` shows 100% with no reset date, so it says nothing about the included quota.
+- **This plugin's tokens.** `/agy:usage` totals the uncached input, cached input, output and thinking tokens `agy` reported for this plugin's runs on this machine, by model and day, including failed and cancelled runs.
+- **All use on the project.** `/agy:usage --account [--project <id>]` reads the billing project directly, so it covers every user, machine and client (the `agy` CLI, the Antigravity app, this plugin). It shows the plan's included-quota window from Cloud Monitoring, and calls and tokens from the `businessaicode.googleapis.com/inference_response` log, split into included and overage. It needs the Google Cloud CLI (`gcloud`) on PATH, signed in as someone who can read the project's logs and metrics. It uses your `gcloud` sign-in, never `agy`'s. If the project has no such log entries, it says so.
+- **No prices.** Neither view prices anything: rates vary by plan, region and contract. Spend is in the project's Cloud Billing reports; set a budget there for alerts. The default model is `gemini-4-neon-high`; `--effort low` or `--model hydrogen` use fewer tokens.
+
 ## Safety in brief
 
 - A Seatbelt kernel sandbox, built on the deny-by-default policy from OpenAI's Codex CLI, confines every run. In read and write modes nothing but `agy` can execute. Writes go only to the repo (in write modes) and temp folders; `.git`, `.vscode` and `.idea` at any depth, `.claude`, `.github/workflows`, `.husky`, `.envrc`, `.mcp.json` and similar paths stay read-only. Credential stores such as `~/.ssh`, `~/.aws` and `~/.config/gh` are unreadable.
-- All remote traffic goes through a local proxy that allows only Google's model and sign-in hosts, plus what you add in `--shell`.
+- All remote traffic goes through a local proxy that allows only Google's model and sign-in hosts (including Gemini Enterprise's regional endpoints), plus what you add in `--shell`. `agy`'s own MCP servers can't connect from plugin runs.
 - Credential-looking environment variables (`*_TOKEN`, `*_SECRET`, `*_API_KEY`, `SSH_AUTH_SOCK`, …) never reach `agy`. Name one in `AGY_COMPANION_KEEP_ENV` if a command really needs it.
 - After `--write` and `--shell` runs, the report lists every changed file and warns if a protected path changed. It reports; it doesn't revert.
 
@@ -73,7 +85,7 @@ These are limits, not a guarantee. **Google sees everything Neon reads**, and in
 
 ## Where things are kept
 
-Each run is a job under `~/.agy-plugin-cc/state/workspaces/<repo>-<hash>/jobs/<id>/`: `report.md`, the exact `prompt.txt` sent to `agy` (for reviews this includes the diff), `agy`'s raw output and logs, `egress.log` (hosts allowed and refused) and the `sandbox.sb` profile. The last 50 jobs per repository are kept. Delete everything with `rm -rf ~/.agy-plugin-cc`. `agy` keeps its own history under `~/.gemini/antigravity-cli/`.
+Each run is a job under `~/.agy-plugin-cc/state/workspaces/<repo>-<hash>/jobs/<id>/`: `report.md`, the exact `prompt.txt` sent to `agy` (for reviews this includes the diff), `agy`'s raw output and logs, `egress.log` (hosts allowed and refused) and the `sandbox.sb` profile. The last 50 jobs per repository are kept. Token counts for every run also go to `~/.agy-plugin-cc/state/usage.jsonl` (no prompts or email addresses), which `/agy:usage` reads. Delete everything with `rm -rf ~/.agy-plugin-cc`. `agy` keeps its own history under `~/.gemini/antigravity-cli/`.
 
 ## Troubleshooting
 
@@ -82,13 +94,15 @@ Each run is a job under `~/.agy-plugin-cc/state/workspaces/<repo>-<hash>/jobs/<i
 | `authentication required` | Open the Antigravity app or run `! agy` to sign in, then `/agy:setup`. |
 | `model unavailable` | `/agy:setup` lists your models; pick one with `--model`. |
 | `stopped by permission policy` | Neon tried something the mode forbids, which ends the run. Use a wider mode or make that change yourself. |
-| `Network blocked by the egress policy: <host>` | In `--shell`, add `--allow-host <host>` if the task needs it. If it's your model endpoint (e.g. a Gemini Enterprise sign-in), add it to `AGY_COMPANION_MODEL_HOSTS`. |
+| `sign-in endpoint blocked by the plugin's network policy` | Your sign-in needs a Google host the allowlist lacks. Add the host the report names to `AGY_COMPANION_MODEL_HOSTS`, run `/agy:setup`, and please open an issue so it can be allowed by default. |
+| `Network blocked by the egress policy: <host>` | Non-Google hosts, such as `agy`'s own MCP servers, are blocked by design. In `--shell`, add `--allow-host <host>` if the task needs one. Avoid putting non-Google hosts in `AGY_COMPANION_MODEL_HOSTS`: they become reachable in every mode, and `/agy:setup` warns about them. |
+| `quota / rate limit` on a Google Cloud sign-in | Check the billing project's quotas, budget and billing account in the Cloud console. `/agy:usage --account` shows the included quota where the project reports it. |
 | A command is missing an environment variable | It looked like a credential; name it in `AGY_COMPANION_KEEP_ENV`. |
 | `timed out` | Use `--background` or a narrower task. |
 
 ## Verified versions
 
-`agy` 1.5.20 on macOS (Apple silicon), 2026-12-01, offline and live test suites (first verified on 1.5.12, 2026-11-19). `agy` changes quickly; `/agy:setup` warns when yours is newer than the last verified version.
+`agy` 1.5.21 on macOS (Apple silicon) with a Gemini Enterprise Plus sign-in, 2026-12-01, offline and live test suites. 1.5.20 was verified with a consumer sign-in the same day (first verified on 1.5.12, 2026-11-19). `agy` changes quickly; `/agy:setup` warns when yours is newer than the last verified version.
 
 ## Credits
 

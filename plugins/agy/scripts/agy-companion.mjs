@@ -60,8 +60,10 @@ import {
   writeJsonAtomic
 } from "./lib/jobs.mjs";
 import { ALLOW_COMMAND_RE, ALLOW_HOST_RE, PROTECTED_AT_ANY_DEPTH, SENSITIVE_SUBPATHS, auditUserSettings, buildPolicy, describePolicy, hostPatternToRegExp, isWriteMode } from "./lib/policy.mjs";
-import { DEFAULT_ALLOWED_HOSTS, startEgressProxy } from "./lib/egress.mjs";
-import { renderFailure, renderReview, renderStatus, renderTask } from "./lib/render.mjs";
+import { DEFAULT_ALLOWED_HOSTS, GOOGLE_API_HOST_RE, startEgressProxy } from "./lib/egress.mjs";
+import { appendLedger, billsToCloudProject, describeSignIn, ledgerEntry, loadUsage, parseSignIn, readLogHead, summarizeQuota, summarizeUsage } from "./lib/account.mjs";
+import { renderAccountUsage, renderFailure, renderReview, renderStatus, renderTask, renderUsage } from "./lib/render.mjs";
+import { CloudError, PROJECT_ID_RE, accountUsage, gcloudAccessToken } from "./lib/cloud.mjs";
 import { buildSeatbeltProfile, extraExecFromEnv, guardAgentapiShim, isUnsafeWorkspaceRoot, sandboxSupported, wrapCommand } from "./lib/sandbox.mjs";
 
 const ROOT_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -458,14 +460,23 @@ async function executeJob(jobDir) {
   const wasCancelled = interrupted || current?.status === "cancelled";
   const classified = classifyRun({ ...run, cancelled: wasCancelled, schemaRequested: !!req.schema });
   if (shim?.tampered) classified.warnings.push(`agy's agentapi shim (~/.gemini/antigravity-cli/bin/agentapi) was modified during the run and has been ${shim.restored ? "restored" : "COULD NOT be restored; inspect it"}.`);
-  if (egress?.unexpectedDenied.length) {
-    const hint = classified.outcome === "success" ? "" : " If one of these is your model endpoint (for example with a Gemini Enterprise or API-key sign-in), add it to AGY_COMPANION_MODEL_HOSTS.";
-    classified.warnings.push(`Network blocked by the egress policy: ${egress.unexpectedDenied.join(", ")}.${hint}`);
+  const logHead = readLogHead(path.join(jobDir, "agy.log"));
+  const diagText = `${logHead}\n${run.stderr ?? ""}\n${stringifyError(classified.envelope?.error)}`;
+  const signIn = parseSignIn(diagText);
+  const denied = egress?.unexpectedDenied ?? [];
+  // Not in --shell: there a command's own refused request can show up in agy's log.
+  const blockedSignIn = job.mode === "shell" ? [] : blockedSignInHosts(denied, diagText);
+  if (blockedSignIn.length && ["error", "empty"].includes(classified.outcome)) {
+    const said = classified.error ? ` agy reported: ${classified.error}` : "";
+    classified.outcome = "blocked";
+    classified.error = `agy could not reach ${blockedSignIn.join(", ")}, which your Google sign-in uses, because the plugin's network policy refused it.${said}`;
   }
+  if (denied.length) classified.warnings.push(egressWarning(denied, classified.outcome));
   if (req.effortIgnored) classified.warnings.push(`--effort was ignored: ${job.model} has a fixed thinking level.`);
   const changes = writes ? collectWriteChanges(job.workspaceRoot, before, protectedBefore, Date.parse(startedAt), job.mode) : null;
   if (changes?.protectedIncomplete) classified.warnings.push("The protected-path audit was incomplete (too many or unreadable files under .git, .claude and similar paths), so a change there might not be listed. Check them yourself before running anything in this repo.");
-  const report = renderJobReport({ job, req, classified, run, changes });
+  const report = renderJobReport({ job: { ...job, signIn }, req, classified, run, changes });
+  appendLedger(ledgerEntry({ job: { ...job, startedAt }, envelope: classified.envelope, outcome: classified.outcome, signIn }));
 
   const owned = finalize(jobDir, {
     status: classified.outcome === "success" ? "completed" : classified.outcome === "cancelled" ? "cancelled" : "failed",
@@ -475,6 +486,7 @@ async function executeJob(jobDir) {
       exitCode: run.exitCode,
       conversationId: classified.envelope?.conversation_id || null,
       usage: classified.envelope?.usage ?? null,
+      signIn: signIn ?? undefined,
       error: classified.outcome === "success" ? null : classified.error,
       changedFiles: changes?.files.map((c) => c.file) ?? undefined,
       egressDenied: egress?.unexpectedDenied.length ? egress.unexpectedDenied : undefined,
@@ -491,6 +503,31 @@ async function executeJob(jobDir) {
     };
   }
   return { report, exitCode: OUTCOMES[classified.outcome]?.exit ?? 1, job: final, classified };
+}
+
+function stringifyError(err) {
+  if (err == null) return "";
+  return typeof err === "string" ? err : JSON.stringify(err);
+}
+
+/** Refused Google hosts that agy's own output names, i.e. ones the failed run actually needed. */
+function blockedSignInHosts(denied, diagText) {
+  const text = diagText.toLowerCase();
+  return denied.filter((h) => GOOGLE_API_HOST_RE.test(h) && text.includes(h.replace(/:\d+$/, "").toLowerCase()));
+}
+
+/** The report warning for refused hosts: Google hosts may be a sign-in route; anything else is blocked by design. */
+function egressWarning(denied, outcome) {
+  const google = denied.filter((h) => GOOGLE_API_HOST_RE.test(h));
+  const other = denied.filter((h) => !GOOGLE_API_HOST_RE.test(h));
+  const parts = [`Network blocked by the egress policy: ${denied.join(", ")}.`];
+  if (google.length && outcome !== "success" && outcome !== "blocked") {
+    parts.push(`If ${google.length === 1 ? "this Google host is" : "one of these Google hosts is"} needed by your sign-in, add it to AGY_COMPANION_MODEL_HOSTS.`);
+  }
+  if (other.length) {
+    parts.push("Non-Google hosts, such as agy's own MCP servers, are blocked by design; in `--shell`, `--allow-host` opens one for a single run.");
+  }
+  return parts.join(" ");
 }
 
 /** Create the job, then run it in the foreground or hand it to a detached worker. */
@@ -777,6 +814,38 @@ function cmdStatus(argv) {
   return 0;
 }
 
+async function cmdUsage(argv) {
+  const { flags } = parseArgs(argv, { booleans: new Set(["json", "account"]), values: new Set(["days", "project"]), stopAtFirstPositional: false });
+  const days = flags.days == null ? 30 : Number(flags.days);
+  if (!Number.isInteger(days) || days < 1 || days > 3650) throw new UsageError("--days takes a whole number of days, 1 to 3650.");
+  if (flags.project && !flags.account) throw new UsageError("--project only applies with --account.");
+  const rows = loadUsage();
+  if (!flags.account) {
+    const summary = summarizeUsage(rows, { days });
+    out(flags.json ? JSON.stringify(summary) : renderUsage(summary));
+    return 0;
+  }
+  // The billing project: --project, else the newest one this plugin's runs reported.
+  const project = String(flags.project ?? [...rows].reverse().find((r) => r.authMethod === "gcp" && r.quotaProject)?.quotaProject ?? "").trim();
+  if (!project) {
+    throw new UsageError(
+      "No Google Cloud billing project is known yet. Pass --project <id>, or run a task first: the project comes from a Google Cloud (Gemini Enterprise) sign-in. Other sign-ins have no project-wide view; agy's own `/usage` shows their quota."
+    );
+  }
+  if (!PROJECT_ID_RE.test(project)) throw new UsageError(`Not a valid Google Cloud project ID: ${JSON.stringify(project).slice(0, 80)}`);
+  try {
+    const result = await accountUsage({ project, days, token: gcloudAccessToken() });
+    out(flags.json ? JSON.stringify(result) : renderAccountUsage(result));
+    return 0;
+  } catch (e) {
+    if (e instanceof CloudError) {
+      out(flags.json ? JSON.stringify({ error: e.message, project }) : `## agy usage on project \`${project}\`\n\n${e.message}`);
+      return 1;
+    }
+    throw e;
+  }
+}
+
 function cmdResult(argv) {
   const { flags, positionals } = parseArgs(argv, { booleans: new Set(["json"]), values: new Set(["cwd"]), stopAtFirstPositional: false });
   const root = workspaceFromFlags(flags);
@@ -876,6 +945,86 @@ function resolvedPermissionRules(bin) {
   return env?.command?.data?.permissions ?? null;
 }
 
+/**
+ * Run agy's zero-token `/usage` command the way a job runs (kernel sandbox +
+ * egress proxy), so setup sees what a real run sees: whether the sign-in's
+ * endpoints are reachable, which sign-in it is, and what quota agy reports.
+ */
+async function probeSignIn(bin) {
+  // Real path: Seatbelt matches resolved paths, and /var is a symlink to /private/var.
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "agy-probe-")));
+  const logPath = path.join(dir, "agy.log");
+  const sandboxed = process.env.AGY_COMPANION_SANDBOX !== "off" && sandboxSupported();
+  let proxy = null;
+  try {
+    const args = ["-p", "/usage", "--output-format", "json", "--log-file", logPath];
+    let command = { bin, args };
+    if (sandboxed) {
+      const profilePath = path.join(dir, "sandbox.sb");
+      fs.writeFileSync(
+        profilePath,
+        buildSeatbeltProfile({ mode: "read", workspaceRoot: dir, agyBin: bin, extraProtected: [], extraExec: extraExecFromEnv(), extraWritable: [logPath] }),
+        { mode: 0o600 }
+      );
+      command = wrapCommand({ profilePath, bin, args });
+      proxy = await startEgressProxy({ allowedHosts: [...DEFAULT_ALLOWED_HOSTS, ...modelHostsFromEnv().map(hostPatternToRegExp)] });
+    }
+    let run;
+    try {
+      run = await runAgy({
+        bin: command.bin,
+        args: command.args,
+        env: { ...proxy?.env },
+        cwd: dir,
+        stdinPath: null,
+        stdoutPath: path.join(dir, "stdout.json"),
+        stderrPath: path.join(dir, "stderr.log"),
+        guardMs: 60_000
+      });
+    } finally {
+      await proxy?.close().catch(() => {});
+    }
+    const envelope = parseEnvelope(run.stdout);
+    const diagText = `${readLogHead(logPath)}\n${run.stderr ?? ""}\n${stringifyError(envelope?.error)}`;
+    const denied = proxy?.stats().unexpectedDenied ?? [];
+    return {
+      sandboxed,
+      ok: !run.guardFired && run.exitCode === 0 && envelope?.status === "SUCCESS",
+      blocked: blockedSignInHosts(denied, diagText),
+      signIn: parseSignIn(diagText),
+      quota: summarizeQuota(envelope),
+      error: stringifyError(envelope?.error) || lastStderrLine(run.stderr) || (run.guardFired ? "timed out" : `exit ${run.exitCode}`)
+    };
+  } catch (e) {
+    return { sandboxed, ok: false, blocked: [], signIn: null, quota: { reported: false }, error: String(e?.message ?? e) };
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function lastStderrLine(s) {
+  return String(s ?? "").split("\n").map((l) => l.trim()).filter(Boolean).pop() ?? "";
+}
+
+/** Setup lines about the sign-in, its billing route and quota. */
+function signInLines(probe) {
+  const lines = [];
+  const s = probe.signIn;
+  if (s) lines.push(`Sign-in: ${describeSignIn(s)}`);
+  if (billsToCloudProject(s)) {
+    lines.push(
+      `Billing: Gemini Enterprise uses your plan's included quota first; on plans that allow overage, the rest is billed to Google Cloud project \`${s.quotaProject}\`. agy reports tokens, not cost. \`/agy:usage\` totals this plugin's runs, \`/agy:usage --account\` shows all use on the project (needs \`gcloud\`), and the project's Cloud Billing reports show the spend.`
+    );
+  }
+  if (probe.quota?.reported && probe.quota.lowest) {
+    const q = probe.quota.lowest;
+    lines.push(`Quota (agy \`/usage\`): lowest is ${q.name} at ${Math.round(q.remaining * 100)}% remaining${q.resetTime ? `, resets ${q.resetTime}` : ""}.`);
+  } else if (s?.authMethod === "gcp") {
+    lines.push("Quota: agy's `/usage` does not report quota for this sign-in (it shows 100% with no reset date). `/agy:usage --account` reads the included quota from the project instead (needs `gcloud`).");
+  }
+  return lines;
+}
+
 async function cmdSetup(argv) {
   const { flags } = parseArgs(argv, { booleans: new Set(["json", "install"]), values: new Set(["set-model"]), stopAtFirstPositional: false });
   const report = { ready: false, checks: [], warnings: [], nextSteps: [] };
@@ -931,6 +1080,23 @@ async function cmdSetup(argv) {
     }
     report.models = models ?? [];
     report.defaultModel = def;
+    if (models?.length) {
+      const probe = await probeSignIn(bin);
+      report.signIn = probe.signIn;
+      report.quota = probe.quota;
+      if (probe.blocked.length) {
+        add("sign-in reachable from the sandbox", false, `the network policy refused ${probe.blocked.join(", ")}`);
+        report.nextSteps.push(
+          `Allow your sign-in's endpoint: set \`AGY_COMPANION_MODEL_HOSTS=${probe.blocked.map((h) => h.replace(/:\d+$/, "")).join(",")}\` (for example in the \`env\` block of \`~/.claude/settings.json\`), then rerun \`/agy:setup\`. Please open an issue naming the host so it can be allowed by default.`
+        );
+      } else if (probe.ok) {
+        add("sign-in reachable from the sandbox", true, probe.sandboxed ? "agy's `/usage` ran inside the sandbox" : "agy's `/usage` ran (no sandbox)");
+      } else {
+        // Only a refused Google host is a known failure; other sign-ins or agy versions may not answer /usage in print mode.
+        report.warnings.push(`Couldn't check the sign-in inside the sandbox: agy's \`/usage\` failed (${probe.error}). Runs may still work.`);
+      }
+      report.signInLines = signInLines(probe);
+    }
     const scopes = resolvedPermissionRules(bin);
     if (scopes) {
       for (const sc of scopes) {
@@ -942,6 +1108,16 @@ async function cmdSetup(argv) {
   }
 
   report.warnings.push(...auditUserSettings(readSettingsFiles()));
+  try {
+    const nonGoogle = modelHostsFromEnv().filter((h) => !GOOGLE_API_HOST_RE.test(h));
+    if (nonGoogle.length) {
+      report.warnings.push(
+        `AGY_COMPANION_MODEL_HOSTS includes non-Google hosts (${nonGoogle.join(", ")}). They are reachable in every mode, including read-only runs, so anything Neon reads can be sent to them. Use \`--allow-host\` with \`--shell\` to open a host for one run instead.`
+      );
+    }
+  } catch (e) {
+    report.warnings.push(String(e?.message ?? e));
+  }
   report.stateDir = stateRoot();
   // Without the kernel sandbox, nothing runs unless the user opted in to unsandboxed read-only runs.
   const sandboxOk = sb || process.env.AGY_COMPANION_ALLOW_UNSANDBOXED === "1";
@@ -954,6 +1130,7 @@ async function cmdSetup(argv) {
     for (const c of report.checks) lines.push(`- ${c.ok ? "✅" : "❌"} **${c.name}**: ${c.detail}`);
     if (report.warnings.length) lines.push("", "### Warnings", ...report.warnings.map((w) => `- ⚠️ ${w}`));
     if (report.nextSteps.length) lines.push("", "### Next steps", ...report.nextSteps.map((s) => `- ${s}`));
+    if (report.signInLines?.length) lines.push("", ...report.signInLines);
     if (report.models?.length) {
       const neon = report.models.filter((m) => m.id.includes("neon")).map((m) => `\`${m.id}\``);
       lines.push("", `Neon models: ${neon.join(", ") || "none"} · default: \`${report.defaultModel}\``);
@@ -1004,13 +1181,14 @@ async function cmdWorker(argv) {
 
 // ---------------------------------------------------------------- entrypoint
 
-const VALUE_FLAGS_FOR_RAW = new Set([...REVIEW_VALUES, "set-model", "conversation", "prompt-file", "allow-command", "allow-host"]);
+const VALUE_FLAGS_FOR_RAW = new Set([...REVIEW_VALUES, "set-model", "days", "project", "conversation", "prompt-file", "allow-command", "allow-host"]);
 
 const SUBCOMMANDS = {
   task: cmdTask,
   review: (a) => cmdReview(a, "review"),
   "adversarial-review": (a) => cmdReview(a, "adversarial-review"),
   status: cmdStatus,
+  usage: cmdUsage,
   result: cmdResult,
   cancel: cmdCancel,
   setup: cmdSetup,
@@ -1027,6 +1205,8 @@ Commands:
   review [--base <ref>] [--scope auto|working-tree|branch] [--model] [--effort] [--timeout] [--background | --long] [--json]
   adversarial-review [same as review] [focus text...]
   status [job-id] [--all] [--json]
+  usage [--days <n>] [--account [--project <id>]] [--json]
+        tokens for this plugin's runs; --account: all use on the Google Cloud billing project (needs gcloud)
   result [job-id] [--json]
   cancel [job-id] [--json]
   task-resume-candidate [--json]
@@ -1044,7 +1224,7 @@ Default model: ${DEFAULT_MODEL} (override: /agy:setup --set-model, or AGY_COMPAN
 
 // Commands whose raw arguments are only flags and ids (no free text): split
 // on whitespace and let flags appear anywhere ("/agy:status <id> --all").
-const TOKEN_ONLY_COMMANDS = new Set(["status", "result", "cancel", "setup", "task-resume-candidate"]);
+const TOKEN_ONLY_COMMANDS = new Set(["status", "usage", "result", "cancel", "setup", "task-resume-candidate"]);
 
 /** Expand --args-stdin / --args <raw> into argv (flags first, free text verbatim after "--"). */
 function expandRawArgs(argv, sub) {

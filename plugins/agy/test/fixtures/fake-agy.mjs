@@ -169,6 +169,41 @@ switch (scenario) {
     emit({ conversation_id: conv, status: "ERROR", response: "", error: "RESOURCE_EXHAUSTED: individual quota reached" });
     process.exit(3);
     break;
+  case "enterprise":
+  case "enterprise-blocked": {
+    // A Gemini Enterprise sign-in: agy logs its auth result and billing project
+    // to --log-file; the blocked variant needs an endpoint the allowlist lacks.
+    const logIdx = argv.indexOf("--log-file");
+    const logLines = [
+      "I1201 15:17:57.456649       1 server_oauth.go:221] applyAuthResult: email=someone@example.com, authMethod=gcp, quotaProject=test-billing-project",
+      "I1201 15:17:57.735594     393 businessaicode.go:317] Fetched BAIC FetchConfigResponse: admin_controls:{}"
+    ];
+    let blocked = null;
+    if (scenario === "enterprise-blocked") {
+      const net = await import("node:net");
+      const proxy = new URL(process.env.HTTPS_PROXY ?? "http://127.0.0.1:1");
+      const host = "aiplatform.us.rep.googleapis.com";
+      blocked = await new Promise((resolve) => {
+        const s = net.connect(Number(proxy.port), proxy.hostname, () => s.write(`CONNECT ${host}:443 HTTP/1.1\r\nHost: ${host}:443\r\n\r\n`));
+        s.once("data", (d) => { resolve(String(d).split("\r\n")[0]); s.destroy(); });
+        s.on("error", (e) => resolve(`error ${e.code}`));
+        setTimeout(() => resolve("timeout"), 5000);
+      });
+      logLines.push(`E1201 15:17:58.000000     409 errorreport.go:282] failed to fetch config: Get "https://${host}/v1/projects/test-billing-project/locations/us:fetchConfig?entitlement.userTier=gcp-ge-plus-tier": ${blocked.includes("403") ? "Forbidden" : blocked}`);
+    }
+    if (logIdx !== -1) fs.writeFileSync(argv[logIdx + 1], `${logLines.join("\n")}\n`);
+    if (blocked) {
+      emit({ conversation_id: "", status: "ERROR", response: "", error: "failed to construct executor: failed to fetch config: Forbidden" });
+      process.exit(1);
+    }
+    if (prompt === "/usage") {
+      const buckets = [{ id: "gemini-4-neon-high", name: "Gemini 4 Neon (High)", remaining_fraction: 1, reset_time: "1970-01-01T00:00:00Z" }];
+      emit({ conversation_id: "", status: "SUCCESS", response: "", usage: { input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0, total_tokens: 0 }, command: { name: "usage", data: { groups: [{ name: "All Models", buckets }] } } });
+      break;
+    }
+    ok({ usage: { input_tokens: 4000, output_tokens: 300, thinking_tokens: 200, cache_read_tokens: 12000, total_tokens: 4300 } });
+    break;
+  }
   default:
     process.stderr.write(`unknown scenario ${scenario}\n`);
     process.exit(99);

@@ -48,6 +48,7 @@ function baseEnv(scenario, extra = {}) {
       FAKE_AGY_SCENARIO: scenario,
       FAKE_AGY_LOG: log,
       AGY_COMPANION_MODEL: "",
+      AGY_COMPANION_MODEL_HOSTS: "",
       // The fake agy is a node script: let the sandbox exec its interpreter.
       AGY_COMPANION_SANDBOX_ALLOW_EXEC: `/usr/bin/env:${process.execPath}`,
       ...extra
@@ -458,4 +459,65 @@ test("missing agy is reported as not installed", () => {
   const r = run(["task"], { input: "q", extraEnv: { AGY_BIN: "/nonexistent/agy", PATH: "/usr/bin:/bin", HOME: tmp } });
   assert.equal(r.code, 3, r.stdout);
   assert.match(r.stdout, /not installed/);
+});
+
+test("enterprise sign-in: footer names the billing project and usage totals the run", () => {
+  const stateDir = path.join(tmp, "state-enterprise");
+  const extraEnv = { AGY_COMPANION_STATE_DIR: stateDir };
+  const r = run(["task", "--json"], { scenario: "enterprise", input: "q", extraEnv });
+  assert.equal(r.code, 0, r.stdout + r.stderr);
+  const res = JSON.parse(r.stdout);
+  assert.match(res.report, /quota project `test-billing-project`/);
+  assert.match(res.report, /4\.3k tokens \+ 12k cached input/);
+  assert.doesNotMatch(fs.readFileSync(path.join(stateDir, "usage.jsonl"), "utf8"), /someone@example\.com/);
+  const u = run(["usage", "--json"], { extraEnv });
+  const summary = JSON.parse(u.stdout);
+  assert.equal(summary.total.runs, 1);
+  assert.equal(summary.total.cached, 12000);
+  assert.deepEqual(summary.projects, ["test-billing-project"]);
+  const text = run(["usage"], { extraEnv }).stdout;
+  assert.match(text, /\| `gemini-4-neon-high` \| 1 \| 4\.0k \| 12k \| 300 \| 200 \|/);
+  assert.match(text, /no prices are shown/);
+  assert.equal(run(["usage", "--days", "0"], { extraEnv }).code, 2);
+});
+
+test("enterprise sign-in: setup reports the sign-in, billing route and unreported quota", () => {
+  const r = run(["setup", "--json"], { scenario: "enterprise" });
+  const rep = JSON.parse(r.stdout);
+  assert.equal(rep.ready, true, r.stdout);
+  assert.equal(rep.signIn.authMethod, "gcp");
+  assert.equal(rep.signIn.quotaProject, "test-billing-project");
+  assert.equal(rep.quota.reported, false);
+  assert.ok(rep.checks.some((c) => c.name === "sign-in reachable from the sandbox" && c.ok));
+  const text = run(["setup"], { scenario: "enterprise" }).stdout;
+  assert.match(text, /billed to Google Cloud project `test-billing-project`/);
+  assert.match(text, /does not report quota for this sign-in/);
+});
+
+test("a refused Google sign-in endpoint fails setup and the run with a precise fix", () => {
+  const s = JSON.parse(run(["setup", "--json"], { scenario: "enterprise-blocked" }).stdout);
+  assert.equal(s.ready, false);
+  const check = s.checks.find((c) => c.name === "sign-in reachable from the sandbox");
+  assert.match(check.detail, /aiplatform\.us\.rep\.googleapis\.com:443/);
+  assert.ok(s.nextSteps.some((n) => n.includes("AGY_COMPANION_MODEL_HOSTS=aiplatform.us.rep.googleapis.com")));
+  const r = run(["task", "--json"], { scenario: "enterprise-blocked", input: "q" });
+  assert.equal(r.code, 19, r.stdout);
+  const res = JSON.parse(r.stdout);
+  assert.match(res.report, /sign-in endpoint blocked/);
+  assert.match(res.report, /could not reach aiplatform\.us\.rep\.googleapis\.com:443/);
+  assert.match(res.report, /AGY_COMPANION_MODEL_HOSTS/);
+});
+
+test("setup warns when AGY_COMPANION_MODEL_HOSTS holds a non-Google host", () => {
+  const rep = JSON.parse(run(["setup", "--json"], { extraEnv: { AGY_COMPANION_MODEL_HOSTS: "mb.example.io" } }).stdout);
+  assert.ok(rep.warnings.some((w) => /non-Google hosts \(mb\.example\.io\)/.test(w)), JSON.stringify(rep.warnings));
+});
+
+test("usage --account needs a known billing project and validates it", () => {
+  const extraEnv = { AGY_COMPANION_STATE_DIR: path.join(tmp, "state-account-empty") };
+  const none = run(["usage", "--account"], { extraEnv });
+  assert.equal(none.code, 2);
+  assert.match(none.stdout + none.stderr, /No Google Cloud billing project is known yet/);
+  assert.equal(run(["usage", "--account", "--project", "Bad_Project"], { extraEnv }).code, 2);
+  assert.equal(run(["usage", "--project", "my-proj-123"], { extraEnv }).code, 2);
 });

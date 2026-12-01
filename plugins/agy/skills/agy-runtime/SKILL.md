@@ -41,7 +41,7 @@ Default: omit `--model` and `--effort`. The user's configured default (normally 
 | `neon` | `gemini-4-neon-<effort>` | Default. Hard questions, design review, implementation. | `--effort xhigh` for the hardest problems; slowest and most quota. |
 | `hydrogen` | `gemini-4-hydrogen-<effort>` | Fast second opinions: code review, tracing how code works. | In one comparison (2026-11-19, agy 1.5.12) it matched Neon on a seeded-bug review and a code-tracing question in about half the time. One run per task, so treat this as a hint, not a ranking. |
 | `carbon` | `gemini-4-carbon-<effort>` | A third Gemini opinion when Neon and Hydrogen disagree. | Efforts `low`, `medium`, `high` only. Not part of the comparison above. |
-| `argon` | `gemini-4-argon-<effort>` | An alternative Gemini opinion, where offered. | In the same comparison: equal accuracy, slower than Hydrogen. As of agy 1.5.20 it appears with a `GEMINI_API_KEY`, not a consumer Google sign-in. |
+| `argon` | `gemini-4-argon-<effort>` | An alternative Gemini opinion, where offered. | In the same comparison: equal accuracy, slower than Hydrogen. As of agy 1.5.20 it appears with a `GEMINI_API_KEY` or a Gemini Enterprise sign-in, not a consumer Google sign-in. |
 | `flash` | `gemini-3.8-flash-<effort>` | Cheap, simple lookups, where offered. | In the same comparison: correct but slowest, and missed a detail the others caught. Same availability as `argon`. |
 
 Which models exist depends on the user's sign-in. If an alias isn't available, the run fails with exit code 14 and lists the models that are. Effort applies to every alias above (`low`, `medium`, `high` default, `xhigh`). `orchestrator`, `orchestrator-carbon` and `orchestrator-argon` have a fixed thinking level. Pass a full slug from `agy models` to pick anything else.
@@ -56,4 +56,4 @@ It already gets the workspace root and file list automatically, and it can read 
 
 ## Exit codes
 
-0 success · 2 usage error · 3 not installed / not ready · 10 quota · 11 auth · 12 timeout · 13 stopped by permission policy · 14 model unavailable · 15 cancelled · 16 empty response · 17 invalid structured output · 18 blocked by Gemini safety filter · 1 other error. Output is Markdown either way; return it verbatim.
+0 success · 2 usage error · 3 not installed / not ready · 10 quota · 11 auth · 12 timeout · 13 stopped by permission policy · 14 model unavailable · 15 cancelled · 16 empty response · 17 invalid structured output · 18 blocked by Gemini safety filter · 19 sign-in endpoint blocked by the plugin's network policy (the report names the host for `AGY_COMPANION_MODEL_HOSTS`) · 1 other error. Output is Markdown either way; return it verbatim.
