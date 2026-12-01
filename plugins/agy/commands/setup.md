@@ -24,4 +24,4 @@ Then:
    ```
 2. If the sign-in check failed, tell the user to sign in once by opening the Antigravity app, or by typing `! agy` in this session and completing the Google login, then rerun `/agy:setup`. Do not try to automate the login.
 3. Present the final result to the user as a short checklist (one line per check), followed by any warnings and next steps from the JSON, and the default model. Keep it compact.
-4. If this is the first successful setup, add one line: Google's Antigravity FAQ says wrapping `agy` in third-party agents is unsupported on consumer plans; use is at the account owner's discretion.
+4. If this is the first successful setup, add one line: Google's Antigravity terms (https://antigravity.google/terms, clause 6) allow calling the unmodified `agy` as a subagent from another tool. The plugin never handles your Antigravity sign-in.

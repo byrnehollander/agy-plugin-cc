@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-12-01
+
+- README and `/agy:setup` now match Google's updated Antigravity terms (clause 6). The terms allow calling the unmodified `agy` as a subagent from another harness. The old warnings, which quoted FAQ text Google has since removed, are gone.
+
 ## 0.2.0 — 2026-11-19
 
 First public release.

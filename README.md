@@ -2,7 +2,9 @@
 
 A Claude Code plugin that sends questions, code reviews and coding tasks to Google's Gemini 4 Neon through the [Antigravity CLI](https://antigravity.google/docs/cli/reference) (`agy`). Runs are read-only unless you ask for more. On macOS, each run is confined by a kernel sandbox and a network allowlist. The plugin is named `agy`, so its commands are `/agy:rescue`, `/agy:review` and so on.
 
-> **Google's terms: read this first.** This plugin wraps `agy`. Google's [Antigravity FAQ](https://antigravity.google/docs/faq) says "Using third-party software, tools, or services to access Antigravity is a violation of our Terms of Service", that this "can result in suspension or termination of your account", and that "Wrapping `agy` inside third-party coding agents or applications … is not supported under consumer plans" (personal Google AI Pro or Ultra subscriptions). For third-party agents it recommends "a Gemini Enterprise or Google AI Studio API key". The plugin has been tested only with a consumer sign-in. Decide for yourself before you use it; nothing here is legal advice.
+> **Google's terms.** Google's [Antigravity terms](https://antigravity.google/terms) (clause 6) allow "running the unmodified Antigravity harness through its supported interfaces", including "calling it as a tool or subagent from another harness". That is what this plugin does. It runs Google's own `agy` CLI in headless mode, using only `agy`'s own flags. It never reads or reuses your Antigravity sign-in: `agy` loads its own credentials. The macOS sandbox limits what `agy` can read, write and reach. It doesn't change `agy` itself.
+>
+> The terms still forbid using Antigravity credentials, such as OAuth tokens, directly in third-party software. They also forbid modifying or bypassing the runtime, using it as a raw model proxy, and sharing or reselling access. A violation can suspend your Antigravity access, with a way to appeal. It doesn't affect the rest of your Google account. Nothing here is legal advice; read the [terms](https://antigravity.google/terms) and the [FAQ](https://antigravity.google/docs/faq) yourself.
 
 ## Requirements
 
