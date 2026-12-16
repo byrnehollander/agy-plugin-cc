@@ -1,6 +1,6 @@
 # agy-plugin-cc
 
-A Claude Code plugin that sends questions, code reviews and coding tasks to Google's Gemini 4 Neon through the [Antigravity CLI](https://antigravity.google/docs/cli/reference) (`agy`). Runs are read-only unless you ask for more. On macOS, each run is confined by a kernel sandbox and a network allowlist. The plugin is named `agy`, so its commands are `/agy:rescue`, `/agy:review` and so on.
+Ask Google's Gemini 4 Neon for a second opinion through the [Antigravity CLI](https://antigravity.google/docs/cli/reference) (`agy`). [Codex](#codex) and [Claude Code](#claude-code) share the same companion, macOS sandbox and network allowlist. Both support read-only questions and Git reviews. Claude Code also supports delegated edits and commands.
 
 > **Google's terms.** Google's [Antigravity terms](https://antigravity.google/terms) (clause 6) allow "running the unmodified Antigravity harness through its supported interfaces", including "calling it as a tool or subagent from another harness". That is what this plugin does. It runs Google's own `agy` CLI in headless mode, using only `agy`'s own flags. It never reads or reuses your Antigravity sign-in: `agy` loads its own credentials. The macOS sandbox limits what `agy` can read, write and reach. It doesn't change `agy` itself.
 >
@@ -8,11 +8,32 @@ A Claude Code plugin that sends questions, code reviews and coding tasks to Goog
 
 ## Requirements
 
-- macOS (verified on Apple silicon; Intel is untested). Elsewhere there is no kernel sandbox, so only read-only runs work, and only with `AGY_COMPANION_ALLOW_UNSANDBOXED=1`.
-- Node.js 22 or later, git, and Claude Code with plugin support.
-- The Antigravity CLI, signed in. `/agy:setup` can install it.
+- macOS, Node.js 22 or later, Git, and either Codex CLI or Claude Code with plugin support.
+- Antigravity CLI on your PATH, signed in. Run `agy` in a terminal to sign in. Claude Code's `/agy:setup` can also install it.
+- Outside macOS, only the Claude Code read-only mode is available, with `AGY_COMPANION_ALLOW_UNSANDBOXED=1`.
 
-## Install
+## Codex
+
+```sh
+codex plugin marketplace add byrnehollander/agy-plugin-cc
+codex plugin add agy@agy-plugin-cc
+```
+
+Start a new session. Ask in plain language or name a skill directly.
+
+| Example | What Neon sees |
+|---|---|
+| `$agy:neon Challenge this plan` | A standalone prompt in an empty working directory |
+| `$agy:neon Inspect this repository and explain how retries work` | The prompt and the repository file list, with read access |
+| `$agy:neon-review Review my branch against origin/main` | Committed changes since the merge base and repository context |
+| `$agy:neon-adversarial-review Challenge my local changes, especially rollback` | Staged, unstaged and untracked changes, plus the focus and repository context |
+| `$agy:neon-usage Show usage for the last seven days` | No model call. Reads the shared local ledger for both hosts |
+
+**Check what you share.** Google receives the prompt and anything Neon reads. An empty directory omits the project file list but does not provide filesystem isolation. See the [read limits](SECURITY.md). The companion saves jobs locally. The Codex skills select Neon High and support read-only work. Claude Code's slash commands, write and shell modes remain separate.
+
+If Codex blocks the companion's state directory or macOS refuses a nested sandbox, review the individual command before granting permission to run outside the outer sandbox. Keep the companion's own sandbox enabled.
+
+## Claude Code
 
 ```text
 /plugin marketplace add byrnehollander/agy-plugin-cc
@@ -23,7 +44,7 @@ A Claude Code plugin that sends questions, code reviews and coding tasks to Goog
 
 `/agy:setup` checks Node, the sandbox, `agy` and your sign-in. If `agy` is missing it offers Google's installer. To sign in, open the Antigravity app once or run `! agy` in Claude Code. To update, run `/plugin marketplace update agy-plugin-cc` and then `/reload-plugins`.
 
-## Use
+### Use in Claude Code
 
 ```text
 /agy:rescue how does the retry backoff work? cite file:line

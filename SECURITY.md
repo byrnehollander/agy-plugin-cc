@@ -6,7 +6,7 @@ Please report privately through GitHub: **Security → Report a vulnerability** 
 
 ## Threat model
 
-The main adversary is **content in the repository**: a README, code comment, test fixture or dependency that tries to steer the model ("prompt injection") into reading secrets, sending them somewhere, or planting something that runs later. The model itself is treated as untrusted. The user, Claude Code and the plugin's own code are trusted.
+The main adversary is **content in the repository**: a README, code comment, test fixture or dependency that tries to steer the model ("prompt injection") into reading secrets, sending them somewhere, or planting something that runs later. The model itself is treated as untrusted. The user, the host agent (Claude Code or Codex) and the plugin's own code are trusted.
 
 The goal is that, whatever the model is talked into, it can only:
 

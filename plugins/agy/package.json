@@ -3,11 +3,11 @@
   "version": "0.3.0",
   "private": true,
   "type": "module",
-  "description": "Claude Code plugin: Gemini 4 Neon via the Antigravity CLI (agy).",
+  "description": "Gemini 4 Neon via the Antigravity CLI for Claude Code and Codex.",
   "engines": { "node": ">=22" },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "test:live": "AGY_LIVE=1 node --test --test-concurrency=1 test/live.test.mjs",
-    "check": "node --check scripts/agy-companion.mjs && for f in scripts/lib/*.mjs; do node --check \"$f\" || exit 1; done"
+    "check": "bash -n scripts/neon && node --check scripts/agy-companion.mjs && for f in scripts/lib/*.mjs; do node --check \"$f\" || exit 1; done"
   }
 }
