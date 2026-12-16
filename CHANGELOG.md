@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Added four read-only Codex skills for Neon questions, Git reviews, adversarial reviews and local usage. They use the same companion as Claude Code.
+
 ## 0.3.0 — 2026-12-01
 
 - Verified against `agy` 1.5.21 on macOS arm64, with a Gemini Enterprise Plus sign-in. The offline and live test suites pass.

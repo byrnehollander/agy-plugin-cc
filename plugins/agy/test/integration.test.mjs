@@ -56,9 +56,10 @@ function baseEnv(scenario, extra = {}) {
   };
 }
 
-function run(args, { scenario = "ok", cwd = repo, input, extraEnv } = {}) {
+function run(args, { scenario = "ok", cwd = repo, input, extraEnv, neon = false } = {}) {
   const { env, log } = baseEnv(scenario, extraEnv);
-  const r = spawnSync(process.execPath, [COMPANION, ...args], { cwd, env, input: input ?? "", encoding: "utf8", timeout: 60_000 });
+  const [bin, entry] = neon ? ["/bin/bash", path.resolve(HERE, "../scripts/neon")] : [process.execPath, COMPANION];
+  const r = spawnSync(bin, [entry, ...args], { cwd, env, input: input ?? "", encoding: "utf8", timeout: 60_000 });
   const calls = fs.existsSync(log)
     ? fs.readFileSync(log, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l))
     : [];
@@ -520,4 +521,67 @@ test("usage --account needs a known billing project and validates it", () => {
   assert.match(none.stdout + none.stderr, /No Google Cloud billing project is known yet/);
   assert.equal(run(["usage", "--account", "--project", "Bad_Project"], { extraEnv }).code, 2);
   assert.equal(run(["usage", "--project", "my-proj-123"], { extraEnv }).code, 2);
+});
+
+test("the marketplace points to the packaged Neon skills", () => {
+  const root = path.resolve(HERE, "..");
+  const readJson = (file) => JSON.parse(fs.readFileSync(path.join(root, file), "utf8"));
+  const marketplace = readJson("../../.agents/plugins/marketplace.json");
+  const manifest = readJson(".codex-plugin/plugin.json");
+  const plugin = marketplace.plugins.find((p) => p.name === manifest.name);
+  assert.equal(path.resolve(root, "../..", plugin.source.path), root);
+  assert.equal(manifest.version, readJson("package.json").version);
+  for (const name of ["neon", "neon-review", "neon-adversarial-review", "neon-usage"]) {
+    const skill = fs.readFileSync(path.join(root, manifest.skills, name, "SKILL.md"), "utf8");
+    assert.ok(skill.startsWith(`---\nname: ${name}\n`), name);
+  }
+});
+
+test("Neon questions omit the project unless repo access is requested", () => {
+  const input = "--write and --shell are words in the question";
+  const ask = run(["ask"], {
+    neon: true, input,
+    extraEnv: { GIT_DIR: path.join(repo, ".git"), GIT_WORK_TREE: repo, AGY_COMPANION_MODEL: "argon" }
+  });
+  assert.equal(ask.code, 0, ask.stderr + ask.stdout);
+  const call = ask.calls.find((c) => c.argv);
+  assert.equal(call.argv[call.argv.indexOf("--model") + 1], "gemini-4-neon-high");
+  assert.ok(call.argv.at(-1).includes(input));
+  assert.ok(!call.argv.at(-1).includes("a.txt"));
+  assert.ok(settingsOf(call).permissions.deny.includes("command(*)"));
+  assert.ok(settingsOf(call).permissions.deny.includes("write_file(*)"));
+  assert.ok(!fs.existsSync(call.cwd));
+
+  const contextual = run(["repo"], { neon: true, input });
+  assert.equal(contextual.code, 0, contextual.stderr + contextual.stdout);
+  assert.match(contextual.calls.find((c) => c.argv).argv.at(-1), /a\.txt/);
+});
+
+test("Neon reviews use the requested Git target and pass focus as data", (t) => {
+  const file = path.join(repo, "pending.txt");
+  fs.writeFileSync(file, "working tree only");
+  t.after(() => fs.rmSync(file));
+  const branch = run(["review", "--base", "HEAD"], { neon: true });
+  assert.equal(branch.code, 0, branch.stderr + branch.stdout);
+  assert.match(branch.stdout, /Nothing to review/);
+  assert.deepEqual(branch.calls, []);
+
+  const input = "--args-stdin --background check retries";
+  const review = run(["adversarial-review", "--working-tree"], { neon: true, input });
+  assert.equal(review.code, 0, review.stderr + review.stdout);
+  const call = review.calls.find((c) => c.argv);
+  assert.ok(call.argv.at(-1).includes(input));
+  assert.ok(call.argv.at(-1).includes("working tree only"));
+  assert.ok(settingsOf(call).permissions.deny.includes("write_file(*)"));
+});
+
+test("Neon usage stays local and unknown options fail closed", () => {
+  const usage = run(["usage", "--days", "7"], { neon: true });
+  assert.equal(usage.code, 0, usage.stderr + usage.stdout);
+  assert.deepEqual(usage.calls, []);
+  for (const args of [["ask", "--write"], ["repo", "--shell"], ["review"], ["review", "--base", "--args"], ["usage", "--account"]]) {
+    const r = run(args, { neon: true, input: "question" });
+    assert.equal(r.code, 2, args.join(" "));
+    assert.deepEqual(r.calls, []);
+  }
 });

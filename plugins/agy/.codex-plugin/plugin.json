@@ -1,0 +1,17 @@
+{
+  "name": "agy",
+  "version": "0.3.0",
+  "description": "Ask Gemini 4 Neon for a second opinion or a read-only Git review through your local Antigravity CLI.",
+  "author": { "name": "agy-plugin-cc contributors" },
+  "homepage": "https://github.com/byrnehollander/agy-plugin-cc",
+  "license": "MIT",
+  "skills": "./codex-skills/",
+  "interface": {
+    "displayName": "Antigravity",
+    "shortDescription": "Get a second opinion from Gemini 4 Neon",
+    "defaultPrompt": [
+      "Ask Neon to critique my plan.",
+      "Have Neon review this branch against main."
+    ]
+  }
+}
